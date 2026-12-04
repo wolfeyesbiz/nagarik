@@ -264,22 +264,43 @@ Resident, ${report.neighbourhood}, ${report.city}
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
+  function withTimeout(promise, milliseconds, message) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(message)), milliseconds))
+    ]);
+  }
+
   async function accessToken() {
     if (!sbClient) return null;
-    const { data } = await sbClient.auth.getSession();
+    const { data } = await withTimeout(
+      sbClient.auth.getSession(),
+      8000,
+      'Your sign-in session is not ready. Refresh the page and sign in again.'
+    );
     return data.session && data.session.access_token;
   }
 
   async function apiFetch(path, options = {}) {
     const token = await accessToken();
     if (!token) throw new Error('Sign in with a Supabase account before continuing.');
-    const response = await fetch(`${cfg.API_BASE}${path}`, {
-      ...options,
-      headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || 'The API request failed.');
-    return data;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch(`${cfg.API_BASE}${path}`, {
+        ...options,
+        signal: controller.signal,
+        headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'The API request failed.');
+      return data;
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('The save request timed out. Refresh the page, sign in again, and retry.');
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   window.NagarikAPI = {
