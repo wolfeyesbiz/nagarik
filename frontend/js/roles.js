@@ -223,7 +223,10 @@ window.NagarikRoles = (function () {
         button.disabled = true;
         button.textContent = 'Dispatching…';
         try {
-          const result = await window.NagarikAPI.dispatchCommunityReport(data.get('report_id'), destinations);
+          const report = window.NagarikStore.get().reports.find(item => item.id === data.get('report_id'));
+          if (!report) throw new Error('Choose a report before dispatching.');
+          // Direct letter delivery is the resilient path when the browser report has not yet persisted.
+          const result = await window.NagarikAPI.dispatchCommunityLetter(report, destinations);
           window.NagarikApp.toast(`${result.tracking_id} dispatched to ${result.destinations.length} approved route(s).`);
         } catch (error) {
           window.NagarikApp.toast(error.message || 'Community dispatch failed.');

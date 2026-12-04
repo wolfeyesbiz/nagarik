@@ -4,10 +4,20 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from app.config import settings
-from app.models.schemas import CommunityDispatchIn, VerifyIn
+from app.models.schemas import CommunityDispatchIn, CommunityLetterDispatchIn, VerifyIn
 from app.services.auth import require_role
 from app.db.supabase import admin_client, audit
 r = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+async def send_to_n8n(payload: dict) -> None:
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(settings.n8n_community_webhook_url, json=payload)
+            response.raise_for_status()
+    except httpx.HTTPError:
+        raise HTTPException(502, "Community workflow did not accept the dispatch")
+
 @r.get("/overview")
 def overview(u=Depends(require_role("admin"))):
     c = lambda t: admin_client().table(t).select("id", count="exact").execute().count
@@ -49,11 +59,33 @@ async def dispatch_to_community(report_id: str, body: CommunityDispatchIn, u=Dep
             "photos": report.get("evidence_urls") or [],
         },
     }
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.post(settings.n8n_community_webhook_url, json=payload)
-            response.raise_for_status()
-    except httpx.HTTPError:
-        raise HTTPException(502, "Community workflow did not accept the dispatch")
+    await send_to_n8n(payload)
     audit(u["id"], "community_dispatch", "report", report_id, {"destinations": body.destinations, "tracking_id": report["tracking_id"]})
     return {"ok": True, "tracking_id": report["tracking_id"], "destinations": body.destinations}
+
+
+@r.post("/community-letter-dispatch")
+async def dispatch_browser_letter(body: CommunityLetterDispatchIn, u=Depends(require_role("admin"))):
+    """Forward a generated browser letter when persistence is unavailable; n8n owns Telegram delivery."""
+    if not settings.n8n_community_webhook_url:
+        raise HTTPException(503, "Community dispatch is not configured")
+    ward = body.neighbourhood or "Not specified"
+    payload = {
+        "event": "nagarik.community_dispatch.v1",
+        "sent_at": datetime.now(timezone.utc).isoformat(),
+        "destinations": body.destinations,
+        "report": {
+            "id": None,
+            "tracking_id": body.tracking_id,
+            "ward": ward,
+            "category": body.category,
+            "severity": "Unassessed",
+            "ai_civic_summary": body.description,
+            "location": {"city": body.city, "ward": ward, "address": body.address, "latitude": body.latitude, "longitude": body.longitude},
+            "formal_letter": {"text": body.formal_letter, "url": None},
+            "photos": body.evidence_urls,
+        },
+    }
+    await send_to_n8n(payload)
+    audit(u["id"], "community_letter_dispatch", "browser_report", body.tracking_id, {"destinations": body.destinations})
+    return {"ok": True, "tracking_id": body.tracking_id, "destinations": body.destinations}
