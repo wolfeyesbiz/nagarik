@@ -79,25 +79,12 @@ window.NagarikCitizen = (function () {
           local.formal_letter = NagarikStore.buildFormalLetter(local);
           return local;
         };
-        let r;
-        let savedLocally = false;
-        if (window.NagarikAPI?.isApiMode()) {
-          try {
-            // The server assigns the durable ID/tracking number used by admin dispatch and n8n.
-            r = await window.NagarikAPI.createReport(draft);
-            r.reporter_name = u.full_name;
-            r.evidence_urls = draft.evidence_urls;
-          } catch (_) {
-            r = browserLetter();
-            savedLocally = true;
-          }
-        } else {
-          r = browserLetter();
-        }
+        // Reports remain on this device until an admin explicitly dispatches the letter.
+        const r = browserLetter();
         s.reports = [r, ...s.reports.filter(existing => existing.id !== r.id)];
         NagarikStore.save(s);
         attachments = []; reportLocation = null; selectedId = r.id;
-        NagarikApp.toast(savedLocally ? `Formal letter ${r.tracking_id} is ready on this device. Sign in as admin to send it via n8n.` : `Formal letter ${r.tracking_id} saved to the Authority Inbox.`);
+        NagarikApp.toast(`Formal letter ${r.tracking_id} saved in this browser. Sign in as admin to send it via n8n.`);
         location.hash = '#/dashboard';
       } catch (error) {
         NagarikApp.toast(error.message || 'Could not save the report.');
