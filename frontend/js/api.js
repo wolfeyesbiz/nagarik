@@ -293,6 +293,13 @@ Resident, ${report.neighbourhood}, ${report.city}
       return { ...profile, email: data.user?.email || email };
     },
     async loadReports() { return apiFetch('/api/reports'); },
+    async createReport(report) {
+      return apiFetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(report)
+      });
+    },
     async dispatchCommunityReport(reportId, destinations) {
       return apiFetch(`/api/admin/reports/${encodeURIComponent(reportId)}/community-dispatch`, {
         method: 'POST',

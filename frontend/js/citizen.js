@@ -59,7 +59,41 @@ window.NagarikCitizen = (function () {
     const form = document.getElementById('report-form');
     if (!form) return;
     if (reportLocation) updateLocation(reportLocation.latitude, reportLocation.longitude, reportLocation);
-    form.onsubmit = event => { event.preventDefault(); if (!reportLocation) return NagarikApp.toast(t('Location needed')); const v = Object.fromEntries(new FormData(form)), s = NagarikStore.get(), u = s.currentUser || s.demoAccounts[0]; const r = { ...v, id: `rep-${Date.now()}`, user_id: u.id, reporter_name: u.full_name, tracking_id: `NGR-${v.city.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`, latitude: Number(v.latitude), longitude: Number(v.longitude), created_at: new Date().toISOString(), evidence_urls: attachments.map(a => a.dataUrl), authority_status: 'Pending Ward Inspection', authority_remarks: '', ai_analysis: { severity: ['Drainage', 'Road Damage', 'Water Supply'].includes(v.category) ? 'High' : 'Medium', recommended_department: `${v.category} Engineering Cell` } }; r.formal_letter = NagarikStore.buildFormalLetter(r); s.reports.unshift(r); NagarikStore.save(s); attachments = []; reportLocation = null; selectedId = r.id; NagarikApp.toast(`Formal letter ${r.tracking_id} sent to Authority Inbox.`); location.hash = '#/dashboard'; };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!reportLocation) return NagarikApp.toast(t('Location needed'));
+      const v = Object.fromEntries(new FormData(form)), s = NagarikStore.get(), u = s.currentUser || s.demoAccounts[0];
+      const draft = {
+        ...v,
+        latitude: Number(v.latitude), longitude: Number(v.longitude),
+        evidence_urls: attachments.map(a => a.dataUrl),
+        authority_status: 'Pending Ward Inspection', authority_remarks: '',
+        ai_analysis: { severity: ['Drainage', 'Road Damage', 'Water Supply'].includes(v.category) ? 'High' : 'Medium', recommended_department: `${v.category} Engineering Cell` },
+      };
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        let r;
+        if (window.NagarikAPI?.isApiMode()) {
+          // The server assigns the durable ID/tracking number used by admin dispatch and n8n.
+          r = await window.NagarikAPI.createReport(draft);
+          r.reporter_name = u.full_name;
+          r.evidence_urls = draft.evidence_urls;
+        } else {
+          r = { ...draft, id: `rep-${Date.now()}`, user_id: u.id, reporter_name: u.full_name, tracking_id: `NGR-${v.city.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`, created_at: new Date().toISOString() };
+          r.formal_letter = NagarikStore.buildFormalLetter(r);
+        }
+        s.reports = [r, ...s.reports.filter(existing => existing.id !== r.id)];
+        NagarikStore.save(s);
+        attachments = []; reportLocation = null; selectedId = r.id;
+        NagarikApp.toast(`Formal letter ${r.tracking_id} saved to the Authority Inbox.`);
+        location.hash = '#/dashboard';
+      } catch (error) {
+        NagarikApp.toast(error.message || 'Could not save the report.');
+      } finally {
+        button.disabled = false;
+      }
+    };
   }
 
   return { renderDashboard: dashboard, renderReportWizard: report, bindEvents, viewLetter(id) { selectedId = id; NagarikApp.render(); }, removeAttachment(index) { attachments.splice(index, 1); NagarikApp.render(); }, focusLocationMap() { document.getElementById('report-location-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, useLiveLocation() { if (!navigator.geolocation) return NagarikApp.toast('Live location is not available in this browser. Choose the point on the map instead.'); NagarikApp.toast('Requesting your location…'); navigator.geolocation.getCurrentPosition(p => updateLocation(p.coords.latitude, p.coords.longitude), () => NagarikApp.toast('Location permission was not granted. Choose the point on the map instead.'), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }); } };
