@@ -286,9 +286,11 @@ Resident, ${report.neighbourhood}, ${report.city}
     isApiMode() { return cfg.MODE === 'api'; },
     async signIn(email, password) {
       if (!sbClient) throw new Error('Supabase sign-in is not configured.');
-      const { error } = await sbClient.auth.signInWithPassword({ email, password });
+      const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
-      return apiFetch('/api/auth/me');
+      if (!data.session) throw new Error('Sign-in succeeded but no browser session was created. Please try again.');
+      const profile = await apiFetch('/api/auth/me');
+      return { ...profile, email: data.user?.email || email };
     },
     async loadReports() { return apiFetch('/api/reports'); },
     async dispatchCommunityReport(reportId, destinations) {

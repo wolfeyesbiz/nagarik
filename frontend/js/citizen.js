@@ -3,6 +3,16 @@ window.NagarikCitizen = (function () {
   const categories = ['Drainage', 'Solid Waste', 'Road Damage', 'Street Lighting', 'Water Supply', 'Public Sanitation', 'Public Infrastructure', 'Other'];
   const t = key => window.NagarikI18n ? NagarikI18n.t(key) : key;
 
+  async function imageProvenanceLabel(file) {
+    const markers = ['adobe firefly', 'midjourney', 'stable diffusion', 'stablediffusion', 'dall-e', 'openai', 'generative fill', 'generative ai', 'c2pa', 'content credentials'];
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const content = new TextDecoder('latin1').decode(bytes).toLowerCase();
+    const marker = markers.find(value => content.includes(value) || file.name.toLowerCase().includes(value.replace(/\s/g, '')));
+    return marker
+      ? 'AI-generation metadata detected'
+      : 'No AI metadata found — not proof of a real photo';
+  }
+
   function dashboard() {
     const s = NagarikStore.get(), u = s.currentUser;
     if (!u) return '<div class="container"><div class="card">Please <a href="#/login">sign in</a>.</div></div>';
@@ -44,7 +54,8 @@ window.NagarikCitizen = (function () {
   function bindEvents() {
     setupLocationMap();
     const input = document.getElementById('evidence-files');
-    if (input) input.onchange = event => { const files = Array.from(event.target.files || []), allowed = files.filter(file => file.type.startsWith('image/') && file.size <= 1024 * 1024).slice(0, 3 - attachments.length); if (allowed.length !== files.length) NagarikApp.toast('Use image files up to 1 MB; only three attachments can be added.'); allowed.forEach(file => { const reader = new FileReader(); reader.onload = () => { attachments.push({ name: file.name, dataUrl: reader.result }); NagarikApp.render(); }; reader.readAsDataURL(file); }); };
+    if (input) input.closest('.form-group')?.querySelector('small')?.replaceChildren('Each image is checked locally for embedded AI-generation metadata. A missing marker cannot prove an image is real.');
+    if (input) input.onchange = async event => { const files = Array.from(event.target.files || []), allowed = files.filter(file => file.type.startsWith('image/') && file.size <= 1024 * 1024).slice(0, 3 - attachments.length); if (allowed.length !== files.length) NagarikApp.toast('Use image files up to 1 MB; only three attachments can be added.'); for (const file of allowed) { const label = await imageProvenanceLabel(file); const reader = new FileReader(); reader.onload = () => { attachments.push({ name: `${file.name} — ${label}`, dataUrl: reader.result, provenance: label }); NagarikApp.render(); }; reader.readAsDataURL(file); } };
     const form = document.getElementById('report-form');
     if (!form) return;
     if (reportLocation) updateLocation(reportLocation.latitude, reportLocation.longitude, reportLocation);
