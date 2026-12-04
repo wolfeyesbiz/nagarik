@@ -270,19 +270,33 @@ Resident, ${report.neighbourhood}, ${report.city}
     return data.session && data.session.access_token;
   }
 
+  async function apiFetch(path, options = {}) {
+    const token = await accessToken();
+    if (!token) throw new Error('Sign in with a Supabase account before continuing.');
+    const response = await fetch(`${cfg.API_BASE}${path}`, {
+      ...options,
+      headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'The API request failed.');
+    return data;
+  }
+
   window.NagarikAPI = {
     isApiMode() { return cfg.MODE === 'api'; },
+    async signIn(email, password) {
+      if (!sbClient) throw new Error('Supabase sign-in is not configured.');
+      const { error } = await sbClient.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(error.message);
+      return apiFetch('/api/auth/me');
+    },
+    async loadReports() { return apiFetch('/api/reports'); },
     async dispatchCommunityReport(reportId, destinations) {
-      const token = await accessToken();
-      if (!token) throw new Error('Sign in through the API before dispatching.');
-      const response = await fetch(`${cfg.API_BASE}/api/admin/reports/${encodeURIComponent(reportId)}/community-dispatch`, {
+      return apiFetch(`/api/admin/reports/${encodeURIComponent(reportId)}/community-dispatch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ destinations })
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || 'Community dispatch failed.');
-      return data;
     }
   };
 
@@ -304,6 +318,13 @@ Resident, ${report.neighbourhood}, ${report.city}
       );
       if (!acc) return null;
       s.currentUser = { ...acc };
+      saveState(s);
+      return s.currentUser;
+    },
+    setAuthenticatedUser(user, reports) {
+      const s = loadState();
+      s.currentUser = { ...user, email: user.email || '', role_label: user.account_role };
+      s.reports = reports;
       saveState(s);
       return s.currentUser;
     },
