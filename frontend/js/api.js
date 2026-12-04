@@ -353,7 +353,9 @@ Resident, ${report.neighbourhood}, ${report.city}
     setAuthenticatedUser(user, reports) {
       const s = loadState();
       s.currentUser = { ...user, email: user.email || '', role_label: user.account_role };
-      s.reports = reports;
+      // Keep browser-only letters until an admin has dispatched them through n8n.
+      const pendingBrowserReports = s.reports.filter(report => report.local_only);
+      s.reports = [...reports, ...pendingBrowserReports.filter(local => !reports.some(remote => remote.id === local.id))];
       saveState(s);
       return s.currentUser;
     },
