@@ -72,6 +72,7 @@ window.NagarikCitizen = (function () {
       };
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
+      button.textContent = 'Saving report…';
       try {
         let r;
         if (window.NagarikAPI?.isApiMode()) {
@@ -92,6 +93,7 @@ window.NagarikCitizen = (function () {
         NagarikApp.toast(error.message || 'Could not save the report.');
       } finally {
         button.disabled = false;
+        button.textContent = t('Submit report & send letter');
       }
     };
   }
